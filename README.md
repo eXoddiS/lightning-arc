@@ -14,7 +14,9 @@ It's a small drop-in: copy one file, give it a scene and some nodes, call
 
 ## Demo
 
-Open `lightning_arc_demo.html` for an interactive showcase — a cluster of
+**▶ [Try it live](https://exoddis.github.io/lightning-arc/lightning_arc_demo.html)**
+
+Or open `lightning_arc_demo.html` locally for an interactive showcase — a cluster of
 black-chrome ball bearings with lightning arcing between them, full controls,
 and a cursor node that the bolts reach toward when you move the mouse near the
 cluster.
