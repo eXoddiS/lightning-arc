@@ -1,0 +1,576 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>LightningArc — procedural lightning net for Three.js</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg-0:      #05080d;
+    --line:      rgba(120, 160, 200, 0.14);
+    --ink:       #c4d4e4;
+    --ink-dim:   #8499ad;
+    --ink-faint: #4a5a6c;
+    --cyan:      #5cc8e8;
+    --amber:     #e8b070;
+    --accent:    #7da8ff;
+    --ok:        #6ad98f;
+    --warn:      #e8a060;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    width: 100%; height: 100vh; overflow: hidden;
+    background: var(--bg-0);
+    color: var(--ink);
+    font-family: 'JetBrains Mono', ui-monospace, 'SF Mono', Menlo, monospace;
+    font-size: 12px;
+  }
+  #scene-canvas {
+    position: fixed; inset: 0;
+    width: 100%; height: 100%;
+    display: block;
+    background:
+      radial-gradient(ellipse 75% 65% at 50% 45%,
+        #141d2b 0%,
+        #0a0f17 50%,
+        #04060a 100%);
+  }
+
+  /* ===== TOP READOUT STRIP ===== */
+  .readout {
+    position: fixed; top: 0; left: 0; right: 0;
+    height: 34px;
+    display: flex; align-items: center; gap: 22px;
+    padding: 0 16px;
+    background: linear-gradient(180deg, rgba(8,14,22,0.92) 0%, rgba(8,14,22,0) 100%);
+    pointer-events: none; z-index: 10;
+    font-size: 10px; letter-spacing: 0.12em; text-transform: uppercase;
+  }
+  .readout .item { display: flex; align-items: center; gap: 6px; }
+  .readout .label { color: var(--ink-faint); }
+  .readout .value { color: var(--cyan); min-width: 30px; }
+  .readout .value.amber { color: var(--amber); }
+  .readout .title { color: var(--ink-dim); letter-spacing: 0.2em; }
+  .readout .spacer { flex: 1; }
+
+  /* ===== CONTROL PANEL ===== */
+  .panel {
+    position: fixed; top: 46px; right: 14px;
+    width: 272px;
+    max-height: calc(100vh - 60px);
+    overflow-y: auto;
+    background: rgba(10, 16, 24, 0.86);
+    border: 1px solid var(--line);
+    backdrop-filter: blur(3px);
+    z-index: 9;
+    padding: 0 0 10px;
+  }
+  .panel::-webkit-scrollbar { width: 6px; }
+  .panel::-webkit-scrollbar-thumb { background: var(--line); }
+  .panel .panel-head {
+    padding: 9px 12px;
+    border-bottom: 1px solid var(--line);
+    display: flex; justify-content: space-between; align-items: center;
+    font-size: 10px; letter-spacing: 0.18em; text-transform: uppercase;
+    color: var(--ink-dim);
+    position: sticky; top: 0;
+    background: rgba(10,16,24,0.96); z-index: 2;
+  }
+  .panel .panel-head .collapse {
+    cursor: pointer; pointer-events: auto;
+    color: var(--ink-faint); padding: 0 4px;
+  }
+  .panel .panel-head .collapse:hover { color: var(--cyan); }
+  .panel.collapsed .panel-body { display: none; }
+  .panel-body { padding: 4px 0; }
+
+  .group-label {
+    padding: 10px 12px 4px;
+    font-size: 9px; letter-spacing: 0.16em; text-transform: uppercase;
+    color: var(--ink-faint);
+    border-top: 1px solid var(--line);
+    margin-top: 4px;
+  }
+  .group-label:first-child { border-top: none; margin-top: 0; }
+
+  .ctrl { padding: 5px 12px; }
+  .ctrl .row {
+    display: flex; justify-content: space-between; align-items: baseline;
+    margin-bottom: 3px;
+  }
+  .ctrl .name { color: var(--ink-dim); font-size: 10px; letter-spacing: 0.04em; }
+  .ctrl .val  { color: var(--cyan); font-size: 10px; }
+  .ctrl input[type=range] {
+    -webkit-appearance: none; appearance: none;
+    width: 100%; height: 2px; background: var(--line);
+    outline: none; pointer-events: auto;
+  }
+  .ctrl input[type=range]::-webkit-slider-thumb {
+    -webkit-appearance: none; appearance: none;
+    width: 11px; height: 11px;
+    background: var(--cyan);
+    border: 2px solid var(--bg-0);
+    cursor: pointer; border-radius: 0;
+  }
+  .ctrl input[type=range]::-moz-range-thumb {
+    width: 11px; height: 11px;
+    background: var(--cyan);
+    border: 2px solid var(--bg-0);
+    cursor: pointer; border-radius: 0;
+  }
+  .ctrl.toggle .row { margin-bottom: 0; }
+  .ctrl.toggle .name { cursor: pointer; pointer-events: auto; }
+  .ctrl .checkbox {
+    width: 12px; height: 12px;
+    border: 1px solid var(--ink-faint);
+    display: inline-block;
+    cursor: pointer; pointer-events: auto; position: relative;
+  }
+  .ctrl .checkbox.on { border-color: var(--cyan); }
+  .ctrl .checkbox.on::after {
+    content: ''; position: absolute; inset: 2px;
+    background: var(--cyan);
+  }
+  .dropdown {
+    width: 100%; margin-top: 3px;
+    background: var(--bg-0);
+    border: 1px solid var(--line);
+    color: var(--cyan);
+    font-family: inherit; font-size: 10px; letter-spacing: 0.04em;
+    padding: 5px 6px; cursor: pointer; pointer-events: auto; outline: none;
+  }
+  .dropdown:hover { border-color: var(--cyan); }
+  .color-picker {
+    width: 30px; height: 16px; padding: 0;
+    border: 1px solid var(--line);
+    background: var(--bg-0);
+    cursor: pointer; pointer-events: auto;
+  }
+  .color-picker::-webkit-color-swatch-wrapper { padding: 1px; }
+  .color-picker::-webkit-color-swatch { border: none; }
+  .color-picker::-moz-color-swatch { border: none; }
+  .hint {
+    padding: 8px 12px 2px;
+    font-size: 9px; color: var(--ink-faint);
+    line-height: 1.5; letter-spacing: 0.02em;
+  }
+  .credit {
+    position: fixed; bottom: 10px; left: 14px;
+    font-size: 9px; letter-spacing: 0.1em;
+    color: var(--ink-faint); z-index: 8;
+    text-transform: uppercase;
+  }
+  .credit b { color: var(--ink-dim); font-weight: 700; }
+</style>
+</head>
+<body>
+<canvas id="scene-canvas"></canvas>
+
+<div class="readout">
+  <span class="item"><span class="title">LIGHTNINGARC</span></span>
+  <span class="item"><span class="label">FPS</span><span class="value" id="r-fps">--</span></span>
+  <span class="item"><span class="label">BOLTS</span><span class="value amber" id="r-bolts">--</span></span>
+  <span class="item"><span class="label">NODES</span><span class="value" id="r-nodes">--</span></span>
+  <span class="spacer"></span>
+  <span class="item"><span class="title">DRAG · ORBIT // SCROLL · ZOOM</span></span>
+</div>
+
+<div class="panel" id="panel">
+  <div class="panel-head">
+    <span>LIGHTNINGARC // CONTROLS</span>
+    <span class="collapse" id="collapse-btn">[ — ]</span>
+  </div>
+  <div class="panel-body" id="panel-body"></div>
+</div>
+
+<div class="credit">LIGHTNINGARC.JS &nbsp;·&nbsp; <b>procedural lightning net for three.js</b></div>
+
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdnjs.cloudflare.com/ajax/libs/three.js/0.160.0/three.module.min.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+  }
+}
+</script>
+
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { LightningArc } from './LightningArc.js';
+
+// ============================================================== SCENE SETUP
+const canvas = document.getElementById('scene-canvas');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.toneMapping = THREE.ReinhardToneMapping;
+renderer.toneMappingExposure = 1.1;
+
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(
+  45, window.innerWidth / window.innerHeight, 0.1, 200);
+camera.position.set(0, 2.5, 14);
+
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true;
+controls.dampingFactor = 0.08;
+controls.minDistance = 5;
+controls.maxDistance = 40;
+
+// ============================================================== ENVIRONMENT
+// A procedural environment map so the chrome balls have something to
+// reflect. A simple gradient cube — dark with a cool top light.
+function makeEnv() {
+  const c = document.createElement('canvas');
+  c.width = c.height = 256;
+  const ctx = c.getContext('2d');
+  const g = ctx.createLinearGradient(0, 0, 0, 256);
+  g.addColorStop(0.0, '#2a3850');
+  g.addColorStop(0.45, '#0d141f');
+  g.addColorStop(1.0, '#05080d');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 256, 256);
+  // a soft bright spot — fake key light for the reflections
+  const rg = ctx.createRadialGradient(170, 60, 5, 170, 60, 110);
+  rg.addColorStop(0, 'rgba(180,210,255,0.9)');
+  rg.addColorStop(1, 'rgba(180,210,255,0)');
+  ctx.fillStyle = rg;
+  ctx.fillRect(0, 0, 256, 256);
+  const tex = new THREE.CanvasTexture(c);
+  tex.mapping = THREE.EquirectangularReflectionMapping;
+  return tex;
+}
+const envMap = makeEnv();
+scene.environment = envMap;
+
+// lights (the chrome still wants a little direct light)
+const key = new THREE.DirectionalLight(0xcfe2ff, 2.2);
+key.position.set(4, 6, 5);
+scene.add(key);
+const fill = new THREE.DirectionalLight(0x4a6a90, 1.0);
+fill.position.set(-5, -2, -4);
+scene.add(fill);
+scene.add(new THREE.AmbientLight(0x202838, 0.6));
+
+// ============================================================== BALL BEARINGS
+// Scattered chrome spheres — the demo subject. Lightning arcs between them.
+const NODE_COUNT = 12;
+const ballMat = new THREE.MeshStandardMaterial({
+  color: 0x14181e, metalness: 1.0, roughness: 0.18,
+  envMap, envMapIntensity: 1.05,
+});
+const balls = [];
+const ballHome = [];     // home position to drift around
+const ballPhase = [];    // per-ball drift phase
+function scatterBalls() {
+  for (const b of balls) scene.remove(b);
+  balls.length = 0; ballHome.length = 0; ballPhase.length = 0;
+  for (let i = 0; i < NODE_COUNT; i++) {
+    // loose spherical scatter
+    const r = 2.2 + Math.random() * 2.6;
+    const th = Math.random() * Math.PI * 2;
+    const ph = Math.acos(2 * Math.random() - 1);
+    const home = new THREE.Vector3(
+      r * Math.sin(ph) * Math.cos(th),
+      r * Math.sin(ph) * Math.sin(th) * 0.7,
+      r * Math.cos(ph)
+    );
+    const radius = 0.5 + Math.random() * 0.45;
+    const mesh = new THREE.Mesh(new THREE.SphereGeometry(radius, 48, 32), ballMat);
+    mesh.position.copy(home);
+    scene.add(mesh);
+    balls.push(mesh);
+    ballHome.push(home.clone());
+    ballPhase.push(new THREE.Vector3(
+      Math.random() * 6.28, Math.random() * 6.28, Math.random() * 6.28));
+  }
+}
+scatterBalls();
+
+// ============================================================== CURSOR NODE
+// An interactive node that follows the mouse. It joins the node set, so
+// lightning chains can hop to/from it. It's projected onto a plane at
+// the cluster's mid-depth, and goes dormant (active:false) when the
+// cursor is far from the cluster — so it sparks only when you're near.
+// The node itself is invisible: the bolts simply terminate at the
+// cursor position, which looks cleaner than a marker dot.
+const cursorNode = {
+  position: new THREE.Vector3(0, 0, 0),
+  active: false,           // LightningArc skips nodes with active:false
+};
+
+// the plane the cursor projects onto (faces the camera, through origin)
+const cursorPlane = new THREE.Plane(new THREE.Vector3(0, 0, 1), 0);
+const raycaster = new THREE.Raycaster();
+const ptr = new THREE.Vector2();
+let ptrInside = false;
+
+window.addEventListener('pointermove', e => {
+  ptr.x = (e.clientX / window.innerWidth) * 2 - 1;
+  ptr.y = -(e.clientY / window.innerHeight) * 2 + 1;
+  ptrInside = true;
+});
+window.addEventListener('pointerleave', () => { ptrInside = false; });
+
+// node set = the balls plus the cursor node
+function nodeSet() { return [...balls, cursorNode]; }
+
+// ============================================================== LIGHTNING ARC
+// This is the whole effect — one line to construct it.
+const arc = new LightningArc(scene, {
+  nodes:      nodeSet(),    // chrome balls + the cursor node
+  chainCount: 6,
+  chainMaxLen: 6,
+  chainHops:  3,
+  gapMin:     3.0,
+  gapMax:     6.0,
+  crackle:    20,
+  radius:     0.04,
+  glow:       5.0,
+  colorCore:  0xffffff,
+  colorEdgeA: 0x52b4ff,
+  colorEdgeB: 0xb060ff,
+});
+
+// ============================================================== BLOOM
+const composer = new EffectComposer(renderer);
+composer.addPass(new RenderPass(scene, camera));
+const bloom = new UnrealBloomPass(
+  new THREE.Vector2(window.innerWidth, window.innerHeight),
+  1.2, 0.8, 0.5);
+composer.addPass(bloom);
+
+// ============================================================== CONTROL PANEL
+const V = {
+  drift: 0.5,
+  chainHops: 3, crackle: 20, gapMin: 3.0, gapMax: 6.0,
+  radius: 0.04, glow: 5.0,
+  bloomStrength: 1.2, bloomRadius: 0.8, bloomThreshold: 0.5,
+  showArc: true,
+  cursorNode: true,
+};
+const C_CORE  = new THREE.Color(0xffffff);
+const C_EDGEA = new THREE.Color(0x52b4ff);
+const C_EDGEB = new THREE.Color(0xb060ff);
+
+const SCHEMA = [
+  { group: 'STAGE' },
+  { key: 'drift', label: 'ball drift', min: 0, max: 2, step: 0.05 },
+  { button: 'rescatter', label: 'RE-SCATTER BALL BEARINGS' },
+
+  { group: 'ARC NET' },
+  { key: 'showArc', label: 'lightning on', toggle: true },
+  { key: 'cursorNode', label: 'cursor node', toggle: true },
+  { key: 'chainHops', label: 'chain hops', min: 1, max: 6, step: 1 },
+  { key: 'crackle', label: 'retarget rate', min: 1, max: 40, step: 1 },
+  { key: 'gapMin', label: 'gap min', min: 0.5, max: 6, step: 0.1 },
+  { key: 'gapMax', label: 'gap max', min: 1, max: 12, step: 0.1 },
+
+  { group: 'BOLT' },
+  { key: 'radius', label: 'bolt radius', min: 0.01, max: 0.2, step: 0.005 },
+  { key: 'glow', label: 'bolt glow', min: 1, max: 15, step: 0.5 },
+  { button: 'randomcolors', label: '⚡ RANDOMIZE COLOURS' },
+  { color: 'core',  label: 'colour · core' },
+  { color: 'edgeA', label: 'colour · edge (source)' },
+  { color: 'edgeB', label: 'colour · edge (target)' },
+
+  { group: 'BLOOM' },
+  { key: 'bloomStrength', label: 'strength', min: 0, max: 3, step: 0.05 },
+  { key: 'bloomRadius', label: 'radius', min: 0, max: 2, step: 0.05 },
+  { key: 'bloomThreshold', label: 'threshold', min: 0, max: 1, step: 0.02 },
+];
+
+const panelBody = document.getElementById('panel-body');
+const valueEls = {};
+const fmt = (v, it) => (it && it.step < 1) ? (+v).toFixed(2) : String(v);
+
+for (const item of SCHEMA) {
+  if (item.group) {
+    const g = document.createElement('div');
+    g.className = 'group-label';
+    g.textContent = item.group;
+    panelBody.appendChild(g);
+    continue;
+  }
+  if (item.button) {
+    const brow = document.createElement('div');
+    brow.className = 'ctrl';
+    brow.innerHTML = `<button class="dropdown" style="color:var(--amber)">${item.label}</button>`;
+    panelBody.appendChild(brow);
+    brow.querySelector('button').addEventListener('click', () => onButton(item.button));
+    continue;
+  }
+  if (item.color) {
+    const crow = document.createElement('div');
+    crow.className = 'ctrl';
+    const obj = item.color === 'core' ? C_CORE
+              : item.color === 'edgeA' ? C_EDGEA : C_EDGEB;
+    crow.innerHTML = `<div class="row">
+      <span class="name">${item.label}</span>
+      <input type="color" class="color-picker" data-color="${item.color}" value="#${obj.getHexString()}"></div>`;
+    panelBody.appendChild(crow);
+    crow.querySelector('input').addEventListener('input', e => {
+      obj.set(e.target.value);
+      const optKey = item.color === 'core' ? 'colorCore'
+                   : item.color === 'edgeA' ? 'colorEdgeA' : 'colorEdgeB';
+      arc.setOption(optKey, '#' + obj.getHexString());
+    });
+    continue;
+  }
+  if (item.toggle) {
+    const wrap = document.createElement('div');
+    wrap.className = 'ctrl toggle';
+    wrap.innerHTML = `<div class="row">
+      <span class="name">${item.label}</span>
+      <span class="checkbox ${V[item.key] ? 'on' : ''}"></span></div>`;
+    panelBody.appendChild(wrap);
+    const cb = wrap.querySelector('.checkbox');
+    const flip = () => {
+      V[item.key] = !V[item.key];
+      cb.classList.toggle('on', V[item.key]);
+      onChange(item.key);
+    };
+    cb.addEventListener('click', flip);
+    wrap.querySelector('.name').addEventListener('click', flip);
+    continue;
+  }
+  // slider
+  const wrap = document.createElement('div');
+  wrap.className = 'ctrl';
+  wrap.innerHTML = `<div class="row">
+    <span class="name">${item.label}</span>
+    <span class="val" id="val-${item.key}">${fmt(V[item.key], item)}</span></div>
+    <input type="range" min="${item.min}" max="${item.max}" step="${item.step}"
+           value="${V[item.key]}">`;
+  panelBody.appendChild(wrap);
+  valueEls[item.key] = wrap.querySelector(`#val-${item.key}`);
+  wrap.querySelector('input').addEventListener('input', e => {
+    V[item.key] = parseFloat(e.target.value);
+    valueEls[item.key].textContent = fmt(V[item.key], item);
+    onChange(item.key);
+  });
+}
+
+document.getElementById('collapse-btn').addEventListener('click', () => {
+  const p = document.getElementById('panel');
+  p.classList.toggle('collapsed');
+  document.getElementById('collapse-btn').textContent =
+    p.classList.contains('collapsed') ? '[ + ]' : '[ — ]';
+});
+
+function onChange(key) {
+  if (key === 'showArc')  arc.setVisible(V.showArc);
+  if (key === 'chainHops') arc.setOption('chainHops', V.chainHops);
+  if (key === 'crackle')   arc.setOption('crackle', V.crackle);
+  if (key === 'gapMin')    arc.setOption('gapMin', V.gapMin);
+  if (key === 'gapMax')    arc.setOption('gapMax', V.gapMax);
+  if (key === 'radius')    arc.setOption('radius', V.radius);
+  if (key === 'glow')      arc.setOption('glow', V.glow);
+  if (key === 'bloomStrength')  bloom.strength = V.bloomStrength;
+  if (key === 'bloomRadius')    bloom.radius = V.bloomRadius;
+  if (key === 'bloomThreshold') bloom.threshold = V.bloomThreshold;
+}
+function onButton(name) {
+  if (name === 'rescatter') {
+    scatterBalls();
+    arc.setNodes(nodeSet());
+  }
+  if (name === 'randomcolors') {
+    // core stays hot/bright (random near-white tint); edges get full hues
+    const hsl = (h, s, l) => new THREE.Color().setHSL(h, s, l);
+    C_CORE.copy(hsl(Math.random(), 0.25, 0.92));
+    const baseHue = Math.random();
+    C_EDGEA.copy(hsl(baseHue, 0.85, 0.58));
+    // second edge: either a near hue or a contrasting one, randomly
+    const spread = Math.random() < 0.5
+      ? 0.06 + Math.random() * 0.12          // analogous
+      : 0.4  + Math.random() * 0.2;          // contrasting
+    C_EDGEB.copy(hsl((baseHue + spread) % 1, 0.85, 0.6));
+    // push to the effect
+    arc.setOption('colorCore',  '#' + C_CORE.getHexString());
+    arc.setOption('colorEdgeA', '#' + C_EDGEA.getHexString());
+    arc.setOption('colorEdgeB', '#' + C_EDGEB.getHexString());
+    // sync the picker swatches so the UI matches
+    const map = { core: C_CORE, edgeA: C_EDGEA, edgeB: C_EDGEB };
+    document.querySelectorAll('input[data-color]').forEach(inp => {
+      inp.value = '#' + map[inp.dataset.color].getHexString();
+    });
+  }
+}
+
+// ============================================================== READOUT
+const fpsEl = document.getElementById('r-fps');
+const boltsEl = document.getElementById('r-bolts');
+const nodesEl = document.getElementById('r-nodes');
+nodesEl.textContent = NODE_COUNT;
+boltsEl.textContent = 6 * 6;
+let fpsCount = 0, fpsLast = performance.now();
+
+// ============================================================== ANIMATE
+const clock = new THREE.Clock();
+function animate() {
+  requestAnimationFrame(animate);
+  const t = clock.getElapsedTime();
+
+  // drift the ball bearings around their home positions
+  const d = V.drift;
+  for (let i = 0; i < balls.length; i++) {
+    const home = ballHome[i], ph = ballPhase[i];
+    balls[i].position.set(
+      home.x + Math.sin(t * 0.4 + ph.x) * 0.6 * d,
+      home.y + Math.sin(t * 0.5 + ph.y) * 0.6 * d,
+      home.z + Math.sin(t * 0.45 + ph.z) * 0.6 * d
+    );
+  }
+
+  // ---- cursor node: follow the mouse, spark when near the cluster ----
+  if (V.cursorNode && ptrInside) {
+    raycaster.setFromCamera(ptr, camera);
+    const hit = new THREE.Vector3();
+    if (raycaster.ray.intersectPlane(cursorPlane, hit)) {
+      cursorNode.position.copy(hit);
+      // proximity: how close is the cursor to the nearest ball?
+      let nearest = Infinity;
+      for (const b of balls) {
+        const dd = b.position.distanceTo(hit);
+        if (dd < nearest) nearest = dd;
+      }
+      // live only when close enough that a bolt could actually reach
+      cursorNode.active = nearest <= V.gapMax;
+    }
+  } else {
+    cursorNode.active = false;
+  }
+
+  // advance the lightning
+  if (V.showArc) arc.update(t);
+
+  controls.update();
+  composer.render();
+
+  // fps
+  fpsCount++;
+  const now = performance.now();
+  if (now - fpsLast >= 500) {
+    fpsEl.textContent = Math.round(fpsCount * 1000 / (now - fpsLast));
+    fpsCount = 0; fpsLast = now;
+  }
+}
+animate();
+
+window.addEventListener('resize', () => {
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  composer.setSize(window.innerWidth, window.innerHeight);
+});
+</script>
+</body>
+</html>
